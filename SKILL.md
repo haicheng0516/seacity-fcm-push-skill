@@ -18,8 +18,9 @@ description: 给 iOS 项目一键接入 Firebase FCM 推送。自动检测 OC/Sw
 确认以下前提满足，**任一不满足则先找用户确认**：
 
 - [ ] 宿主工程是 iOS 项目，使用 CocoaPods
-- [ ] 用户已从 Firebase 控制台下载 `GoogleService-Info.plist` 并放入宿主工程（或用户明确说不管 Firebase 后端配置）
 - [ ] 用户已用 `gem install xcodeproj` 装好 Ruby 的 xcodeproj gem
+
+> 注：`GoogleService-Info.plist` 已内置在 `static/` 下（所有马甲包共用同一 Firebase 项目），阶段 3 会直接 cp，无需用户额外提供。若当前项目用独立 Firebase 项目，用户可以自己覆盖这份 plist。
 
 不同语言对应不同的宿主依赖：
 
@@ -56,12 +57,20 @@ cd <宿主根目录> && pod install
 
 脚本幂等：如果已有 FirebaseMessaging 会跳过。
 
-### 阶段 3：entitlements + pbxproj
+### 阶段 3：entitlements + GoogleService-Info.plist + pbxproj
 
 ```bash
+# 1. entitlements
 cp static/App.entitlements <宿主工程>/<APP_NAME>/<APP_NAME>.entitlements
+
+# 2. Firebase 配置文件（所有马甲包共用）
+cp static/GoogleService-Info.plist <宿主工程>/<APP_NAME>/GoogleService-Info.plist
+
+# 3. pbxproj 两个 config 注入 CODE_SIGN_ENTITLEMENTS
 ruby scripts/patch_pbxproj.rb <宿主>.xcodeproj <APP_NAME> <APP_NAME>/<APP_NAME>.entitlements
 ```
+
+> ℹ️ Synchronized Group 项目（Xcode 26 默认）下，plist 丢到目标目录即自动打包进 bundle；老式 group 需要 Xcode 里手动拖进来加入 target。
 
 ### 阶段 4：拷 Manager 源文件
 

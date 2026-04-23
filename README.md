@@ -97,7 +97,8 @@ seacity-fcm-push-skill/
 │   ├── patch_podfile.rb             # 注入 FirebaseCore + FirebaseMessaging
 │   └── patch_pbxproj.rb             # 两个 config 注入 CODE_SIGN_ENTITLEMENTS
 └── static/
-    └── App.entitlements             # aps-environment = development
+    ├── App.entitlements             # aps-environment = development
+    └── GoogleService-Info.plist     # Firebase 配置（所有马甲包共用）
 ```
 
 ## 语言自动检测
@@ -117,8 +118,8 @@ seacity-fcm-push-skill/
 <summary>点开展开（6 步）</summary>
 
 1. `Podfile` 追加 `pod 'FirebaseCore'` + `pod 'FirebaseMessaging'`，`pod install`
-2. 创建 `<APP>.entitlements` 文件（aps-environment = development），pbxproj Debug+Release 两个 config 都加 `CODE_SIGN_ENTITLEMENTS`
-3. 拷 `GoogleService-Info.plist` 进 bundle
+2. 拷 `static/App.entitlements` 到宿主 `<APP>.entitlements`，pbxproj Debug+Release 两个 config 都加 `CODE_SIGN_ENTITLEMENTS`
+3. 拷 `static/GoogleService-Info.plist` 到宿主 target 目录（所有马甲包共用同一份 Firebase 配置）
 4. 按宿主语言拷对应 Manager 文件（OC 两对 `.h/.m` 或 Swift 两个 `.swift`）到 `Class/Common/Tools/`，改 `{{USER_INFO_ENDPOINT}}` 占位
 5. 合并对应语言的 `AppDelegate` / `HomeViewController` snippet；OC 还要合 `SCAlertFactory.snippet`
 6. build → 模拟器 → 登录进首页触发通知权限弹窗 → 观察 `✅ [FCM] googleToken 上报成功` 日志
