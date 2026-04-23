@@ -1,14 +1,17 @@
 # seacity-fcm-push-skill
 
-一键给 Objective-C iOS 项目接入 Firebase FCM 推送，涵盖 Podfile 改动、entitlements、pbxproj 签名配置、2 个核心 Manager 类，以及 AppDelegate / HomeViewController / SCAlertFactory 的合并片段。
+一键给 iOS 项目接入 Firebase FCM 推送，**自动检测 OC / Swift** 后选对应模板。涵盖 Podfile 改动、entitlements、pbxproj 签名配置、2 个核心 Manager 类，以及 AppDelegate / HomeViewController / 二次弹窗的合并片段。
 
-> 适用对象：**从 PHI259-DC 模板派生的马甲包 iOS 工程**（使用 SC 前缀的 OC 约定、`SCLoginManager` / `SCNetworkManager` / `SCEncryptManager` / `SCBuriedPointService` / `SCAlertFactory` / `DHCommonMacros.h` 基础设施）。
+> 适用对象：
+> - **OC 分支**：从 PHI259-DC 模板派生的马甲包工程（SC 前缀约定）
+> - **Swift 分支**：从 SeacityDC318 模板派生的 Swift 工程
 
 ## 为什么用这个 Skill
 
 - **代码侧 ~80% 机械工作**（搬文件、patch Podfile、patch pbxproj、入口 AppDelegate）由 Skill 批量完成
-- **剩余 ~20% 宿主定制**（首页弹窗守卫变量名、SCAlertFactory 图标名、API 路径）有明确清单，Claude 按清单改
+- **剩余 ~20% 宿主定制**（首页弹窗守卫变量名、图标名、API 路径）有明确清单，Claude 按清单改
 - **产品文档硬要求**的首页弹窗优先级（好评 > 更新 > 提现 > 复借 > 通知）在 Skill 自带守卫里已落实
+- **OC/Swift 自动分流**，无需手动指定
 
 ## 快速开始
 
@@ -19,29 +22,33 @@
 /setup-fcm-push
 ```
 
-Skill 会按 6 阶段引导你完成整个对接：**前置检查 → 收集宿主参数 → Podfile/pod install → entitlements/pbxproj → 拷 Manager 类 → 合片段 → 构建验证**。
+Skill 会自动：
+1. 跑 `scripts/detect_language.sh` 判断 OC / Swift
+2. 显示检测依据让你确认（能覆盖）
+3. 按检测结果分流走 OC 或 Swift 路径
+4. 六阶段引导完成：**前置检查 → 自动检测+参数 → Podfile/pod install → entitlements/pbxproj → 拷 Manager 类 → 合片段 → 构建验证**
 
 ## 架构
 
 ```
 ┌──────────────────────────────────────────────────────┐
-│  AppDelegate                                         │
+│  AppDelegate  (OC or Swift)                          │
 │    FirebaseApp.configure (plist 存在才跑)            │
-│    Messaging.delegate = SCFCMTokenManager            │
-│    APNs didRegister → Messaging.APNSToken            │
+│    Messaging.delegate = FCMTokenManager              │
+│    APNs didRegister → Messaging.apnsToken            │
 │    UNUserNotificationCenter.delegate = self          │
 │    点击推送 state inactive/background → 埋 602       │
 └──────────────┬───────────────────────────────────────┘
                │
     ┌──────────▼──────────┐          ┌───────────────────────┐
-    │ SCFCMTokenManager   │ ◄────────┤ NotificationPermission │
+    │ FCMTokenManager     │ ◄────────┤ NotificationPermission │
     │                     │          │ Coordinator            │
     │ - fetchAndReport    │          │                        │
     │ - 指数退避 1/2/4/8  │          │ - 一天一次            │
     │   /16s × 5         │          │ - notDetermined/denied│
     │ - 未登录 pending    │          │   /authorized 三分支   │
-    │ - 登录通知补发      │          │ - 二次引导 SCAlertFactory│
-    │ - FIRMessagingDel   │          │ - didBecomeActive 补拉 │
+    │ - 登录通知补发      │          │ - 二次引导弹窗         │
+    │ - Messaging Del     │          │ - didBecomeActive 补拉 │
     │ - 上报 googleToken  │          └──────────┬────────────┘
     └─────────────────────┘                     │
                ▲                                │
@@ -55,7 +62,7 @@ Skill 会按 6 阶段引导你完成整个对接：**前置检查 → 收集宿�
 |---|---|
 | 接口 | `POST {{USER_INFO_ENDPOINT}}`（默认 `/app/v3/user/info`） |
 | Body 字段 | `googleToken` |
-| 是否参与签名 | **不参与**（`signParams = @{}`） |
+| 是否参与签名 | **不参与** |
 
 ## 埋点
 
@@ -73,18 +80,36 @@ seacity-fcm-push-skill/
 ├── README.md                        # 本文件
 ├── templates/
 │   ├── oc/
-│   │   ├── SCFCMTokenManager.h/.m            # 完整可拷贝
-│   │   └── SCNotificationPermissionCoordinator.h/.m
-│   └── snippets/
-│       ├── AppDelegate.m.snippet             # 需 merge
-│       ├── HomeViewController.m.snippet      # 需 merge + 改变量名
-│       └── SCAlertFactory.snippet            # 需 merge
+│   │   ├── SCFCMTokenManager.h/.m
+│   │   ├── SCNotificationPermissionCoordinator.h/.m
+│   │   └── snippets/
+│   │       ├── AppDelegate.m.snippet
+│   │       ├── HomeViewController.m.snippet
+│   │       └── SCAlertFactory.snippet
+│   └── swift/
+│       ├── FCMTokenManager.swift
+│       ├── NotificationPermissionCoordinator.swift
+│       └── snippets/
+│           ├── AppDelegate.swift.snippet
+│           └── HomeViewController.swift.snippet
 ├── scripts/
+│   ├── detect_language.sh           # 自动检测 OC / Swift
 │   ├── patch_podfile.rb             # 注入 FirebaseCore + FirebaseMessaging
 │   └── patch_pbxproj.rb             # 两个 config 注入 CODE_SIGN_ENTITLEMENTS
 └── static/
     └── App.entitlements             # aps-environment = development
 ```
+
+## 语言自动检测
+
+`scripts/detect_language.sh` 按以下优先级判定：
+
+1. `AppDelegate.swift` 存在 → `swift`
+2. `AppDelegate.m` 存在 → `oc`
+3. 两者都在或都不在 → 按 `.m/.h` 和 `.swift` 文件总数投票
+4. 实在判不了 → 退出码 1，交给用户手动指定
+
+实测：SeacityA01 → `oc`、SeacityDC318 → `swift`。
 
 ## 手动对接清单（不走 Skill 时的 checklist）
 
@@ -94,8 +119,8 @@ seacity-fcm-push-skill/
 1. `Podfile` 追加 `pod 'FirebaseCore'` + `pod 'FirebaseMessaging'`，`pod install`
 2. 创建 `<APP>.entitlements` 文件（aps-environment = development），pbxproj Debug+Release 两个 config 都加 `CODE_SIGN_ENTITLEMENTS`
 3. 拷 `GoogleService-Info.plist` 进 bundle
-4. 拷 `SCFCMTokenManager.h/.m` + `SCNotificationPermissionCoordinator.h/.m` 进 `Class/Common/Tools/`，改 `{{USER_INFO_ENDPOINT}}` 占位
-5. 合并 `AppDelegate.m.snippet` / `HomeViewController.m.snippet` / `SCAlertFactory.snippet`
+4. 按宿主语言拷对应 Manager 文件（OC 两对 `.h/.m` 或 Swift 两个 `.swift`）到 `Class/Common/Tools/`，改 `{{USER_INFO_ENDPOINT}}` 占位
+5. 合并对应语言的 `AppDelegate` / `HomeViewController` snippet；OC 还要合 `SCAlertFactory.snippet`
 6. build → 模拟器 → 登录进首页触发通知权限弹窗 → 观察 `✅ [FCM] googleToken 上报成功` 日志
 
 </details>
@@ -119,7 +144,7 @@ iOS 16+ 模拟器支持 APNs 模拟。但必须：1) 已签名运行；2) 登录
 <details>
 <summary>为什么未登录时 FCM token 不上报？</summary>
 
-上报接口 `/app/v3/user/info` 需要登录态（userId + token 在签名里）。Skill 的 `SCFCMTokenManager` 未登录时暂存 token，等 `SCLoginStateDidChangeNotification` 触发后自动补发。
+上报接口需要登录态（userId + token 在签名里）。本 Skill 的 `FCMTokenManager` 未登录时暂存 token，等登录通知（OC: `SCLoginStateDidChangeNotification`、Swift: `.CurrentUserDidChange`）触发后自动补发。
 
 </details>
 
@@ -128,10 +153,17 @@ iOS 16+ 模拟器支持 APNs 模拟。但必须：1) 已签名运行；2) 登录
 
 产品文档硬要求首页弹窗优先级是 **好评 > 更新 > 提现 > 复借 > 通知**。只要以下任一条件成立，当次进入首页都会跳过通知权限：
 - 当日已检查过（一天一次）
-- `ShouldShowRatingAlertOnHome` UserDefaults flag 存在（好评请求 pending）
+- 好评 pending flag 存在
 - 强更 / 提现 / 复借弹窗正在显示
 - 其它弹窗排队中
 - 版本检查未完成
+
+</details>
+
+<details>
+<summary>我的 Swift 项目没有 CommonAlertView，怎么办？</summary>
+
+`templates/swift/NotificationPermissionCoordinator.swift` 里的 `showSecondaryDialog` 方法可以改写为 `UIAlertController` 或宿主工程的弹窗组件。方法内部只需要提供"取消 / 去设置"两个按钮和回调，签名不用变。
 
 </details>
 
@@ -144,21 +176,23 @@ MIT
 <details>
 <summary>Click to expand English description</summary>
 
-A Claude Code skill that wires Firebase Cloud Messaging push notifications into an Objective-C iOS project in one pass. It targets white-label apps derived from the PHI259-DC template (SC-prefixed OC conventions).
+A Claude Code skill that wires Firebase Cloud Messaging push notifications into an iOS project in one pass. **Auto-detects Objective-C vs Swift** and picks matching templates.
 
 **Scope**
 - Podfile: append `FirebaseCore` + `FirebaseMessaging`
 - Entitlements: `aps-environment = development`
 - pbxproj: `CODE_SIGN_ENTITLEMENTS` for Debug + Release
-- Source: `SCFCMTokenManager` + `SCNotificationPermissionCoordinator` (complete, drop-in)
-- Snippets: AppDelegate push callbacks, HomeViewController idle-time trigger, SCAlertFactory secondary guide dialog
-- Ruby patchers automate Podfile + pbxproj edits
+- Source:
+  - OC: `SCFCMTokenManager` + `SCNotificationPermissionCoordinator`
+  - Swift: `FCMTokenManager` + `NotificationPermissionCoordinator`
+- Snippets: AppDelegate push callbacks, HomeViewController idle-time trigger; OC also has an SCAlertFactory secondary guide dialog
+- Bash detector + Ruby patchers automate language detection, Podfile, and pbxproj edits
 
 **Runtime flow**
 1. AppDelegate initialises Firebase (guarded by plist presence)
 2. User logs in → home screen idle → `tryShowNotificationPermissionIfIdle`
-3. Permission granted → register for remote notifications → APNs token → bind `Messaging.APNSToken` → fetch FCM token
-4. Token upload via `POST /app/v3/user/info` with `googleToken` (not signed)
+3. Permission granted → register for remote notifications → APNs token → bind `Messaging.apnsToken` → fetch FCM token
+4. Token upload via `POST <endpoint>` with `googleToken` (not signed)
 5. Analytics events 600 (granted) / 601 (denied) / 602 (tapped notification)
 
 **Alert priority guard**

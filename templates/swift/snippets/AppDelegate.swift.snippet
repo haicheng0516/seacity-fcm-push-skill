@@ -1,0 +1,96 @@
+// ============================================================================
+//  AppDelegate.swift — FCM 推送片段（合并到宿主工程的 AppDelegate.swift）
+//
+//  对齐 SeacityDC318 AppDelegate.swift 实现。
+//
+//  使用方式：
+//    1. 顶部 import 区补上 UserNotifications / FirebaseCore / FirebaseMessaging
+//    2. @main class AppDelegate 后面补 `UNUserNotificationCenterDelegate`
+//    3. didFinishLaunchingWithOptions 里加入 Firebase init + UNUserNotificationCenter.delegate
+//    4. 把 APNs 回调 + UNUserNotificationCenterDelegate extension 整块贴进去
+// ============================================================================
+
+
+// ---- 顶部 import 追加 ----
+
+import UserNotifications
+import FirebaseCore
+import FirebaseMessaging
+
+
+// ---- @main class AppDelegate 的协议列表追加 UNUserNotificationCenterDelegate（或 extension） ----
+
+
+// ---- didFinishLaunchingWithOptions 内部追加（建议放在其他 SDK 初始化之前） ----
+
+// Firebase 初始化：仅当 GoogleService-Info.plist 已放入 bundle 时才初始化，避免缺配置导致 fatalError
+if Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil {
+    FirebaseApp.configure()
+    Messaging.messaging().delegate = FCMTokenManager.shared
+    print("✅ [Push] FirebaseApp 初始化成功")
+} else {
+    print("⚠️ [Push] 未找到 GoogleService-Info.plist，Firebase 暂未初始化")
+}
+
+UNUserNotificationCenter.current().delegate = self
+
+
+// ---- 追加 APNs 回调方法到 AppDelegate ----
+
+// MARK: - APNs Token
+
+func application(_ application: UIApplication,
+                 didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+    let tokenString = deviceToken.map { String(format: "%02.2hhx", $0) }.joined()
+    print("✅ [Push] APNs 设备令牌: \(tokenString)")
+    // Firebase 未初始化时跳过 Messaging 相关调用（避免 crash）
+    guard FirebaseApp.app() != nil else {
+        print("⚠️ [Push] Firebase 未初始化，跳过 APNs → FCM 绑定")
+        return
+    }
+    Messaging.messaging().apnsToken = deviceToken
+    // APNs token 到位后主动拉一次 FCM token 并尝试上报
+    FCMTokenManager.shared.fetchAndReport()
+}
+
+func application(_ application: UIApplication,
+                 didFailToRegisterForRemoteNotificationsWithError error: Error) {
+    print("❌ [Push] APNs 注册失败: \(error.localizedDescription)")
+}
+
+
+// ---- 追加到文件末尾：UNUserNotificationCenterDelegate extension ----
+
+// MARK: - UNUserNotificationCenterDelegate
+
+extension AppDelegate: UNUserNotificationCenterDelegate {
+
+    /// App 在前台时收到推送的展示方式
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        if #available(iOS 14.0, *) {
+            completionHandler([.banner, .list, .sound])
+        } else {
+            completionHandler([.alert, .sound])
+        }
+    }
+
+    /// 用户点击推送通知回到 App
+    /// 按文档要求：仅当 applicationState 为 .inactive 或 .background 时才埋 602
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let state = UIApplication.shared.applicationState
+        switch state {
+        case .inactive, .background:
+            print("📊 [Push] 从推送进入 App，埋点 602")
+            EventTrackingService.recordEvent(withCode: "602")  // ⚠️ 替换为宿主埋点类/方法
+        case .active:
+            break
+        @unknown default:
+            break
+        }
+        completionHandler()
+    }
+}

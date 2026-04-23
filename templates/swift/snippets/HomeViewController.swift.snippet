@@ -1,0 +1,46 @@
+// ============================================================================
+//  HomeMainViewController.swift — 通知权限触发片段
+//
+//  对齐 SeacityDC318 HomeMainViewController.swift 的 tryShowNotificationPermissionIfIdle 实现。
+//
+//  产品文档硬要求的弹窗优先级：好评 > 更新 > 提现 > 复借 > 通知
+//  通知权限优先级最低，必须所有其他弹窗都不存在/已消化时才弹。
+//
+//  使用方式：
+//    1. viewWillAppear 末尾延迟 2.5s 调 tryShowNotificationPermissionIfIdle()
+//    2. 把 tryShowNotificationPermissionIfIdle 方法整块贴到宿主首页 VC
+//    3. 按宿主工程实际变量名调整守卫条件（见⚠️标记）
+// ============================================================================
+
+
+// ---- viewWillAppear 末尾追加 ----
+
+// 其他弹窗（好评/更新/提现/复借）入队后，延迟尝试通知权限弹窗（优先级最低）
+DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+    self?.tryShowNotificationPermissionIfIdle()
+}
+
+
+// ---- 追加到宿主首页 VC ----
+
+/// 尝试展示通知权限弹窗：
+/// - 今天检查过 → 跳过
+/// - 当前有弹窗展示中 or 队列里有待显示弹窗 → 本次进入不请求（留给下次）
+/// - 强更弹窗进行中 → 跳过
+/// - 好评 pending → 跳过（文档硬要求）
+private func tryShowNotificationPermissionIfIdle() {
+    guard !NotificationPermissionCoordinator.shared.hasCheckedToday else { return }
+
+    // 文档硬要求："有好评弹窗的请求，则此次进入首页不请求通知权限"
+    // ⚠️ 按宿主工程的好评 pending 判断方式调整
+    if UserDefaults.standard.bool(forKey: "ShouldShowRatingAlertOnHome") { return }
+
+    guard !isShowingForceUpdateAlert else { return }        // ⚠️ 替换为宿主对应标志
+    guard !isShowingWithdrawalAlert else { return }         // ⚠️ 替换为宿主对应标志（提现弹窗）
+    guard currentTipsAlertView == nil else { return }       // ⚠️ 替换为宿主对应的复借弹窗引用
+    guard currentAlert == nil, pendingAlertQueue.isEmpty else { return }
+
+    NotificationPermissionCoordinator.shared.checkAndRequestIfNeeded(from: self) { _ in
+        // 完成回调：无论是否弹了窗，coordinator 自己负责 UI；这里不再调度
+    }
+}

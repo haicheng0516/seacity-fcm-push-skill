@@ -1,11 +1,11 @@
 ---
 name: setup-fcm-push
-description: 把 FCM 推送完整接入一个 OC iOS 项目（Podfile + entitlements + pbxproj + 2 个 Manager 类 + AppDelegate/HomeVC/SCAlertFactory 片段）。对齐 PHI259-DC 模板派生的马甲包工程约定，含产品文档的首页弹窗优先级守卫。
+description: 给 iOS 项目一键接入 Firebase FCM 推送。自动检测 OC/Swift 语言，搬 2 个 Manager 类 + 3 个合并片段 + Podfile/pbxproj/entitlements patch，覆盖产品文档定义的首页弹窗优先级守卫。
 ---
 
 # setup-fcm-push Skill
 
-本 Skill 将 **Firebase FCM 推送** 完整接入一个 Objective-C iOS 项目。
+把 **Firebase FCM 推送** 完整接入一个 iOS 项目。**自动检测 OC / Swift**，按检测结果选对应模板。
 
 **触发词**：`/setup-fcm-push` 或自然语言 "接入推送"、"加 FCM"、"配置 APP push"。
 
@@ -17,23 +17,35 @@ description: 把 FCM 推送完整接入一个 OC iOS 项目（Podfile + entitlem
 
 确认以下前提满足，**任一不满足则先找用户确认**：
 
-- [ ] 宿主工程是 OC iOS 项目，使用 CocoaPods
-- [ ] 宿主工程已有：`SCLoginManager` / `SCEncryptManager` / `SCNetworkManager` / `SCBuriedPointService` / `SCAlertFactory` / `DHCommonMacros.h`（`SCLog` 宏 + `SCLoginStateDidChangeNotification`）
+- [ ] 宿主工程是 iOS 项目，使用 CocoaPods
 - [ ] 用户已从 Firebase 控制台下载 `GoogleService-Info.plist` 并放入宿主工程（或用户明确说不管 Firebase 后端配置）
 - [ ] 用户已用 `gem install xcodeproj` 装好 Ruby 的 xcodeproj gem
 
-### 阶段 1：收集宿主参数
+不同语言对应不同的宿主依赖：
 
-向用户问清楚以下信息（如果已有答案就跳过）：
+**OC 项目（PHI259-DC 模板派生）**：
+- `SCLoginManager` / `SCEncryptManager` / `SCNetworkManager` / `SCBuriedPointService` / `SCAlertFactory` / `DHCommonMacros.h`（`SCLog` 宏 + `SCLoginStateDidChangeNotification`）
 
-| 参数 | 含义 | 默认值（PHI259-DC 派生工程） |
+**Swift 项目（SeacityDC318 模板派生）**：
+- `CurrentUserStore` / `.CurrentUserDidChange` 通知名 / `SecurityCoreHandler.constructSignedPayload` / `AppNetworkCoordinator.sendPost` / `EventTrackingService.recordEvent` / `CommonAlertView`（或等价弹窗组件）
+
+### 阶段 1：自动检测语言 + 收集参数
+
+```bash
+bash scripts/detect_language.sh <宿主工程根目录>
+```
+
+输出 `oc` 或 `swift`，同时打印检测依据。**显示给用户并等一次确认**，用户可以覆盖。
+
+然后收集以下参数：
+
+| 参数 | 含义 | 默认值 |
 |---|---|---|
 | `APP_NAME` | 宿主 target 名 | 从 pbxproj 读 |
 | `USER_INFO_ENDPOINT` | 上传 googleToken 的接口路径 | `/app/v3/user/info` |
-| 首页 VC 路径 | 弹窗守卫要接入的 ViewController | `MainHomeViewController.m` |
-| 好评 flag UserDefaults key | 好评"待弹"标记 | `ShouldShowRatingAlertOnHome` |
-| 弹窗队列属性名 | HomeVC 里的 `pendingAlertQueue` | `pendingAlertQueue` |
-| 版本检查完成标志 | HomeVC 里的 BOOL | `isVersionCheckDone` |
+| 首页 VC 路径 | 弹窗守卫要接入的 ViewController | 从宿主工程查 |
+| 好评 flag 判断方式 | 好评"待弹"标记 | UserDefaults `ShouldShowRatingAlertOnHome`（OC）/ 宿主实现（Swift） |
+| 弹窗状态变量 | `pendingAlertQueue` / `isShowingForceUpdateAlert` 等 | 按宿主实际命名 |
 
 ### 阶段 2：Podfile + pod install
 
@@ -47,40 +59,46 @@ cd <宿主根目录> && pod install
 ### 阶段 3：entitlements + pbxproj
 
 ```bash
-# 1. 拷 entitlements 文件到宿主（名字建议改成 <APP_NAME>.entitlements）
 cp static/App.entitlements <宿主工程>/<APP_NAME>/<APP_NAME>.entitlements
-
-# 2. pbxproj 两个 config 注入 CODE_SIGN_ENTITLEMENTS
 ruby scripts/patch_pbxproj.rb <宿主>.xcodeproj <APP_NAME> <APP_NAME>/<APP_NAME>.entitlements
 ```
 
-### 阶段 4：拷 2 个 Manager 类
+### 阶段 4：拷 Manager 源文件
 
+**OC 项目**：
 ```bash
-# 目的地按宿主工程惯例（PHI259-DC 派生工程通常是 Class/Common/Tools/）
 cp templates/oc/SCFCMTokenManager.h <宿主>/Class/Common/Tools/
 cp templates/oc/SCFCMTokenManager.m <宿主>/Class/Common/Tools/
 cp templates/oc/SCNotificationPermissionCoordinator.h <宿主>/Class/Common/Tools/
 cp templates/oc/SCNotificationPermissionCoordinator.m <宿主>/Class/Common/Tools/
 ```
 
-拷完后打开 `.m` 文件，替换以下占位符：
+**Swift 项目**：
+```bash
+cp templates/swift/FCMTokenManager.swift <宿主>/Class/Common/Tools/
+cp templates/swift/NotificationPermissionCoordinator.swift <宿主>/Class/Common/Tools/
+```
 
-- `{{APP_NAME}}` → 宿主 target 名
-- `{{USER_INFO_ENDPOINT}}` → 阶段 1 收集到的接口路径
+拷完后打开源文件，替换所有 `{{APP_NAME}}` / `{{USER_INFO_ENDPOINT}}` 占位符。
 
-### 阶段 5：合并 3 个代码片段
+### 阶段 5：合并代码片段
 
-按 `templates/snippets/` 下的注释引导，把片段分别合进：
+按 `templates/<lang>/snippets/` 下的注释引导，把片段合进宿主源文件。
 
-- `AppDelegate.m.snippet` → 宿主 `AppDelegate.m`
-- `HomeViewController.m.snippet` → 宿主 `MainHomeViewController.m`（或等价首页 VC）
-- `SCAlertFactory.snippet` → 宿主 `SCAlertFactory.h` + `.m`
+**OC 三个片段**：
+- `templates/oc/snippets/AppDelegate.m.snippet` → 宿主 `AppDelegate.m`
+- `templates/oc/snippets/HomeViewController.m.snippet` → 宿主首页 VC
+- `templates/oc/snippets/SCAlertFactory.snippet` → 宿主 `SCAlertFactory.h/.m`
+
+**Swift 两个片段**（secondary dialog 直接嵌在 NotificationPermissionCoordinator 里，无需额外合并）：
+- `templates/swift/snippets/AppDelegate.swift.snippet` → 宿主 `AppDelegate.swift`
+- `templates/swift/snippets/HomeViewController.swift.snippet` → 宿主首页 VC
 
 合并要点：
 1. **HomeVC 守卫条件**（第 5 步最关键）必须按宿主实际变量名调整，文档硬要求顺序是 **好评 > 更新 > 提现 > 复借 > 通知**
-2. **SCAlertFactory 图标名** `xndj_tk_tc` 要替换成宿主 Assets 里真实存在的提示图标
-3. **埋点码 600/601/602** 如宿主后端约定不同则替换
+2. **OC** 的 `SCAlertFactory` 图标名 `xndj_tk_tc` 要替换成宿主 Assets 里真实存在的提示图标
+3. **Swift** 的 `CommonAlertView` 如宿主无同名组件，换成 `UIAlertController` 或宿主弹窗
+4. **埋点码 600/601/602** 如宿主后端约定不同则替换
 
 ### 阶段 6：构建验证 ✅
 
@@ -109,8 +127,8 @@ xcodebuild -workspace <APP_NAME>.xcworkspace -scheme <APP_NAME> \
 三层：
 
 1. **AppDelegate** — Firebase init + APNs 回调 + `UNUserNotificationCenterDelegate`
-2. **SCFCMTokenManager** — token 生命周期（指数退避 1/2/4/8/16s 最多 5 次、未登录暂存、登录补发、`FIRMessagingDelegate` 刷新）
-3. **SCNotificationPermissionCoordinator** — 权限调度（一天一次、三分支 `notDetermined/denied/authorized`、二次引导、`didBecomeActive` 回前台补拉）
+2. **FCMTokenManager** — token 生命周期（指数退避 1/2/4/8/16s 最多 5 次、未登录暂存、登录补发、`MessagingDelegate` 刷新）
+3. **NotificationPermissionCoordinator** — 权限调度（一天一次、三分支 `notDetermined/denied/authorized`、二次引导、`didBecomeActive` 回前台补拉）
 
 ## 上报协议
 
@@ -122,27 +140,31 @@ xcodebuild -workspace <APP_NAME>.xcworkspace -scheme <APP_NAME> \
 
 **好评 > 更新 > 提现 > 复借 > 通知**
 
-通知权限是最后一级，一天一次检查。如果本次进入首页时任何一个高优先级弹窗存在（包括 `ShouldShowRatingAlertOnHome` pending flag），本次跳过通知权限，推到明天。
+通知权限最低，一天一次检查。任何一个高优先级弹窗存在（包括好评 pending flag），本次跳过通知权限，推到明天。
 
 ## 反模式（不要做）
 
 - ❌ 不要把 FCM token 上报时加入签名参数（文档定义 `googleToken` 不参与签名）
 - ❌ 不要把通知权限检查放在高优先级位置（文档要求最低）
 - ❌ 不要在首次 `requestAuthorization` 被拒后立即弹二次引导（要等下次进入首页且当日未 check）
-- ❌ 不要在未登录时就上报 token（必须等 `SCLoginStateDidChangeNotification` 触发后再发）
-- ❌ 不要跳过 `[FIRApp defaultApp] == nil` 守卫（缺 plist 时保证不崩）
+- ❌ 不要在未登录时就上报 token（必须等登录通知触发后再发）
+- ❌ 不要跳过 `FirebaseApp.app() != nil` 守卫（缺 plist 时保证不崩）
 
-## 依赖矩阵
+## 语言分支速查
 
-| 本 Skill 代码 | 宿主必须提供 |
-|---|---|
-| `SCFCMTokenManager.m` | `SCLoginManager.sharedManager.isLoggedIn` / `SCEncryptManager.generateRequestBodyWithSignData:requestData:` / `SCNetworkManager.post:params:success:failure:` / `SCLog` / `SCLoginStateDidChangeNotification` |
-| `SCNotificationPermissionCoordinator.m` | `SCBuriedPointService.recordEventWithCode:` / `SCAlertFactory.showNotificationPermissionGuideAlertWithConfirmBlock:cancelBlock:`（本 skill snippet 提供） |
-| AppDelegate snippet | `SCBuriedPointService` / `SCLog` |
-| HomeVC snippet | 宿主弹窗队列机制（`pendingAlertQueue` / `isShowingForceUpdateAlert` / `isShowingWithdrawalAlert` / `currentTipsAlertView`） |
+| 文件/脚本 | OC | Swift |
+|---|---|---|
+| Token Manager | `templates/oc/SCFCMTokenManager.h/.m` | `templates/swift/FCMTokenManager.swift` |
+| Permission Coordinator | `templates/oc/SCNotificationPermissionCoordinator.h/.m` | `templates/swift/NotificationPermissionCoordinator.swift` |
+| AppDelegate 片段 | `templates/oc/snippets/AppDelegate.m.snippet` | `templates/swift/snippets/AppDelegate.swift.snippet` |
+| HomeVC 片段 | `templates/oc/snippets/HomeViewController.m.snippet` | `templates/swift/snippets/HomeViewController.swift.snippet` |
+| 二次引导弹窗 | `templates/oc/snippets/SCAlertFactory.snippet` | 已嵌在 Coordinator 里（`CommonAlertView`） |
+| 语言检测 | `scripts/detect_language.sh` | `scripts/detect_language.sh` |
+| Podfile patch | `scripts/patch_podfile.rb` | `scripts/patch_podfile.rb` |
+| pbxproj patch | `scripts/patch_pbxproj.rb` | `scripts/patch_pbxproj.rb` |
 
 ## 参考
 
-- 源项目：[SeacityA01](https://github.com/haicheng0516) FCM 推送完整实现
-- 模板项目：PHI259-DC（Swift 原版：`FCMTokenManager.swift` / `NotificationPermissionCoordinator.swift`）
+- OC 源项目：SeacityA01 FCM 推送完整实现
+- Swift 模板项目：SeacityDC318 原版（`FCMTokenManager.swift` / `NotificationPermissionCoordinator.swift`）
 - 产品文档：首页弹窗优先级、埋点码、二次弹窗文案
