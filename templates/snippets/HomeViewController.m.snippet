@@ -1,0 +1,52 @@
+// ============================================================================
+//  HomeViewController.m — 通知权限触发片段
+//
+//  目的：按产品文档要求在首页空闲时触发 SCNotificationPermissionCoordinator 检查。
+//
+//  产品文档硬要求的弹窗优先级：好评 > 更新 > 提现 > 复借 > 通知
+//  通知权限是优先级最低的，必须在所有其他弹窗都不存在/已消化时才弹。
+//
+//  使用方式：
+//    1. 头文件追加 #import "SCNotificationPermissionCoordinator.h"
+//    2. 在宿主 `flushPendingAlerts`（或等价的弹窗队列清空点）末尾调用
+//       [self tryShowNotificationPermissionIfIdle]
+//    3. 把下方 tryShowNotificationPermissionIfIdle 方法整块贴到 @implementation 里
+//    4. 按宿主工程的变量名调整守卫条件（见⚠️标记）
+// ============================================================================
+
+// ---- 头文件追加 ----
+
+#import "SCNotificationPermissionCoordinator.h"
+
+
+// ---- flushPendingAlerts 末尾追加一行（或等价位置） ----
+
+[self tryShowNotificationPermissionIfIdle];
+
+
+// ---- 追加到 @implementation 里 ----
+
+- (void)tryShowNotificationPermissionIfIdle {
+    // 产品文档定义的首页弹窗优先级：好评 > 更新 > 提现 > 复借 > 通知
+    if ([SCNotificationPermissionCoordinator sharedManager].hasCheckedToday) return;
+    if (self.hasViewDisappeared) return;                                              // ⚠️ 改成宿主对应的可见性标志
+    if (!self.isVersionCheckDone) return;                                             // ⚠️ 改成宿主对应的版本检查完成标志
+
+    // 1️⃣ 好评（文档硬要求："有好评弹窗的请求，则此次进入首页不请求通知权限"）
+    if ([[NSUserDefaults standardUserDefaults] boolForKey:@"ShouldShowRatingAlertOnHome"]) return;  // ⚠️ 改成宿主 pending 好评的 UserDefaults key
+
+    // 2️⃣ 更新（强更）正在显示
+    if (self.isShowingForceUpdateAlert) return;                                       // ⚠️ 改成宿主对应标志
+
+    // 3️⃣ 提现弹窗正在显示
+    if (self.isShowingWithdrawalAlert) return;                                        // ⚠️ 改成宿主对应标志
+
+    // 4️⃣ 复借弹窗正在显示
+    if (self.currentTipsAlertView != nil) return;                                     // ⚠️ 改成宿主对应的复借弹窗引用
+
+    // 5️⃣ 还有排队的其它弹窗未弹完
+    if (self.pendingAlertQueue.count > 0) return;                                     // ⚠️ 改成宿主弹窗队列属性
+
+    [[SCNotificationPermissionCoordinator sharedManager] checkAndRequestIfNeededFromPresenter:self
+                                                                                    completion:nil];
+}

@@ -1,0 +1,94 @@
+// ============================================================================
+//  AppDelegate.m — FCM 推送片段（合并到宿主工程的 AppDelegate.m）
+//
+//  使用方式：
+//    1. 在 #import 区补上下面的头文件
+//    2. 在 @interface AppDelegate () 区追加 <UNUserNotificationCenterDelegate>
+//    3. didFinishLaunchingWithOptions 末尾（return YES 前）调用 [self setupPushNotifications]
+//    4. 把 #pragma mark - Push Notifications 到 didReceiveNotificationResponse 整块贴进去
+// ============================================================================
+
+// ---- 头文件追加 ----
+
+#import "SCFCMTokenManager.h"
+#import <UserNotifications/UserNotifications.h>
+#import <FirebaseCore/FirebaseCore.h>
+#import <FirebaseMessaging/FirebaseMessaging.h>
+
+
+// ---- @interface AppDelegate 追加协议 ----
+
+@interface AppDelegate () <UNUserNotificationCenterDelegate>
+@end
+
+
+// ---- didFinishLaunchingWithOptions 追加一行 ----
+
+[self setupPushNotifications];  // 建议放在 setupThirdPartyLibraries 之后、rootVC 设置之前
+
+
+// ---- 追加以下方法到 @implementation AppDelegate ----
+
+#pragma mark - Push Notifications
+
+- (void)setupPushNotifications {
+    // Firebase 仅在 GoogleService-Info.plist 已打包进 bundle 时初始化，避免缺配置导致 fatalError
+    NSString *plistPath = [[NSBundle mainBundle] pathForResource:@"GoogleService-Info" ofType:@"plist"];
+    if (plistPath != nil) {
+        [FIRApp configure];
+        [FIRMessaging messaging].delegate = [SCFCMTokenManager sharedManager];
+        SCLog(@"✅ [Push] FirebaseApp 初始化成功");
+    } else {
+        SCLog(@"⚠️ [Push] 未找到 GoogleService-Info.plist，Firebase 暂未初始化");
+    }
+    [UNUserNotificationCenter currentNotificationCenter].delegate = self;
+}
+
+#pragma mark - APNs Token
+
+- (void)application:(UIApplication *)application
+    didRegisterForRemoteNotificationsWithDeviceToken:(NSData *)deviceToken {
+    NSMutableString *tokenString = [NSMutableString stringWithCapacity:deviceToken.length * 2];
+    const unsigned char *bytes = deviceToken.bytes;
+    for (NSUInteger i = 0; i < deviceToken.length; i++) {
+        [tokenString appendFormat:@"%02.2hhx", bytes[i]];
+    }
+    SCLog(@"✅ [Push] APNs 设备令牌: %@", tokenString);
+
+    if ([FIRApp defaultApp] == nil) {
+        SCLog(@"⚠️ [Push] Firebase 未初始化，跳过 APNs → FCM 绑定");
+        return;
+    }
+    [FIRMessaging messaging].APNSToken = deviceToken;
+    [[SCFCMTokenManager sharedManager] fetchAndReport];
+}
+
+- (void)application:(UIApplication *)application
+    didFailToRegisterForRemoteNotificationsWithError:(NSError *)error {
+    SCLog(@"❌ [Push] APNs 注册失败: %@", error.localizedDescription);
+}
+
+#pragma mark - UNUserNotificationCenterDelegate
+
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center
+       willPresentNotification:(UNNotification *)notification
+         withCompletionHandler:(void (^)(UNNotificationPresentationOptions))completionHandler {
+    if (@available(iOS 14.0, *)) {
+        completionHandler(UNNotificationPresentationOptionBanner
+                          | UNNotificationPresentationOptionList
+                          | UNNotificationPresentationOptionSound);
+    } else {
+        completionHandler(UNNotificationPresentationOptionAlert | UNNotificationPresentationOptionSound);
+    }
+}
+
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center
+didReceiveNotificationResponse:(UNNotificationResponse *)response
+         withCompletionHandler:(void (^)(void))completionHandler {
+    UIApplicationState state = [UIApplication sharedApplication].applicationState;
+    if (state == UIApplicationStateInactive || state == UIApplicationStateBackground) {
+        SCLog(@"📊 [Push] 从推送进入 App，埋点 602");
+        [SCBuriedPointService recordEventWithCode:@"602"];  // ⚠️ 埋点码 602 与宿主约定对齐
+    }
+    completionHandler();
+}

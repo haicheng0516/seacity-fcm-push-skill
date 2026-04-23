@@ -1,0 +1,34 @@
+// ============================================================================
+//  SCAlertFactory — 通知权限二次引导弹窗
+//
+//  目的：系统通知权限已拒绝（.denied）时，引导用户跳去设置开启。
+//  文档原文："建议开启通知，避免遗漏贷款审核通过、放款成功的信息！"
+// ============================================================================
+
+
+// ---- SCAlertFactory.h 头文件追加 ----
+
+/// Notification permission guide (denied 状态二次引导去设置): Cancel + Go to Settings
++ (SCAlertPopupView *)showNotificationPermissionGuideAlertWithConfirmBlock:(void(^)(void))confirmBlock
+                                                               cancelBlock:(void(^)(void))cancelBlock;
+
+
+// ---- SCAlertFactory.m 实现追加 ----
+//
+// ⚠️ 必改点：
+//   - 图标名 "xndj_tk_tc" 替换成宿主工程 Assets 里实际存在的提示图标
+//   - 文案按宿主语言调整（当前示例为英文白标）
+
++ (SCAlertPopupView *)showNotificationPermissionGuideAlertWithConfirmBlock:(void(^)(void))confirmBlock
+                                                               cancelBlock:(void(^)(void))cancelBlock {
+    SCAlertPopupView *alert = [SCAlertPopupView alertWithTitle:@"Tips"
+                                                      message:@"Enable notifications so you won't miss loan review approvals and disbursement updates."
+                                                         icon:@"xndj_tk_tc"
+                                                    iconStyle:SCAlertIconStylePurple
+                                                 confirmTitle:@"Go to Settings"
+                                                  cancelTitle:@"Cancel"];
+    alert.confirmBlock = confirmBlock;
+    alert.cancelBlock = cancelBlock;
+    [alert show];
+    return alert;
+}
